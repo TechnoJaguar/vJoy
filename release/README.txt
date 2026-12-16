@@ -9,6 +9,9 @@ in vjoy.sys when a program opens the device without a file name, for example Git
 This driver has no kernel code of its own. If it has a bug, Windows restarts the driver's
 host process; it cannot blue-screen the PC.
 
+BUILT WITH CLAUDE
+This driver was designed, written and tested with Claude (Anthropic's AI model) through Claude Code, working with a human maintainer who ran the tests on their own PC. Read the source before you trust it: it installs a driver and adds a certificate to your PC's trust stores.
+
 STATUS: preview. It has been installed and exercised on ONE PC (Windows 11 24H2, Secure
 Boot off). It has not been tested on a PC with Secure Boot on, on Windows 10, or with every
 feeder and game. Use it if you are comfortable undoing it (Uninstall.cmd).

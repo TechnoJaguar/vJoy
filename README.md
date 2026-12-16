@@ -7,6 +7,8 @@ their own PC with a certificate generated there.
 **Status: preview.** It has been installed and exercised on one PC (Windows 11 24H2, Secure Boot off).
 It has not been tested with Secure Boot on, on Windows 10, on a second PC, or with every feeder and game.
 
+**Built with Claude.** This project was designed, written and tested with Claude (Anthropic's AI model) through Claude Code, working with a human maintainer who ran the tests on their own PC and decided what to publish. Read the source before you trust it. It installs a driver and adds a certificate to your PC's trust stores.
+
 This branch (`main`) contains only the user-mode driver. The original vJoy source tree this repository
 was forked from is on the `master` branch.
 
