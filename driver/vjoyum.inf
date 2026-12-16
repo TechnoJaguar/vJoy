@@ -1,0 +1,70 @@
+;
+; vjoyum.inf - vJoy as a user-mode (UMDF 2) driver on the inbox Virtual HID Framework.
+; PROTOTYPE: installed on one PC only. Modelled on Microsoft's inbox hidlamparray.inf, which is
+; also a UMDF 2.15 driver with vhf.sys as lower filter in user-mode source mode.
+;
+; The package contains one user-mode DLL and no kernel binary. Kernel side is
+; Microsoft inbox only: WUDFRd.sys (UMDF reflector), vhf.sys, mshidkmdf/HIDClass.
+;
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = HIDClass
+ClassGuid   = {745a17a0-74d3-11d0-b6fe-00a0c90f57da}
+Provider    = %Provider%
+CatalogFile = vjoyum.cat
+DriverVer   = ; stamped at build time
+PnpLockdown = 1
+
+[SourceDisksNames]
+1 = %DiskName%
+
+[SourceDisksFiles]
+vjoyum.dll = 1
+
+[DestinationDirs]
+vjoyum.CopyFiles = 13       ; the driver store: the DLL runs from where the package is staged
+
+[Manufacturer]
+%Provider% = Standard, NT$ARCH$.10.0...17134
+
+[Standard.NT$ARCH$.10.0...17134]
+; Same hardware id as the stock vJoy 2.2.2 device, so that vJoyConf restarts this device
+; when it applies a configuration. The stock driver must be removed first: the two cannot coexist.
+%DeviceDesc% = vjoyum, root\VID_1234&PID_BEAD&REV_0222
+
+[vjoyum.NT]
+CopyFiles = vjoyum.CopyFiles
+Include   = wudfrd.inf
+Needs     = WUDFRD.NT
+
+[vjoyum.NT.Services]
+Include = wudfrd.inf
+Needs   = WUDFRD.NT.Services
+
+[vjoyum.NT.HW]
+AddReg  = vjoyum.Hw.AddReg
+Include = wudfrd.inf
+Needs   = WUDFRD.NT.HW
+
+[vjoyum.Hw.AddReg]
+HKR,, "LowerFilters", 0x00010000, "vhf"
+HKR,, VhfMode, 0x00010001, 0x1          ; user-mode HID source
+; System and administrators: full. Everyone: read/write, so that a feeder running as a
+; normal user can open Device_nnn, as with the stock driver.
+HKR,, Security,, "D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GRGW;;;WD)"
+
+[vjoyum.CopyFiles]
+vjoyum.dll
+
+[vjoyum.NT.Wdf]
+UmdfService      = vjoyum, vjoyum.UmdfService
+UmdfServiceOrder = vjoyum
+
+[vjoyum.UmdfService]
+UmdfLibraryVersion = $UMDFVERSION$
+ServiceBinary      = %13%\vjoyum.dll
+
+[Strings]
+Provider   = "vJoy user-mode prototype"
+DeviceDesc = "vJoy Device (user-mode driver)"
+DiskName   = "vJoy user-mode driver"

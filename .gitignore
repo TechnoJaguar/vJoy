@@ -1,0 +1,5 @@
+out/
+dist/
+backup-stock-vjoy/
+*.user
+.vs/
