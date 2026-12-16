@@ -1,11 +1,13 @@
 <#
 vJoy user-mode driver (preview) - uninstaller.
 
-Removes the vJoy user-mode device, its driver package and the locally generated certificate
-from this PC's trust stores. Your vJoyConf device configuration is left alone.
+Removes the vJoy user-mode device, its driver package, the programs that the installer copied
+(files that were already there before are left; files it replaced are put back), the Start Menu
+shortcuts and "Apps & features" entry it created, and the locally generated certificate from this
+PC's trust stores. Your vJoyConf device configuration is left alone.
 
 If the installer backed up a stock vJoy driver, -RestoreStock (or answering the question)
-puts that driver back afterwards.
+puts that driver package back afterwards.
 
 Switches: -Yes skips the questions (and does not restore the stock driver unless -RestoreStock is given).
 #>
@@ -19,6 +21,8 @@ $Provider    = 'vJoy user-mode prototype'
 $CertSubject = "CN=vJoy user-mode driver (local build on $env:COMPUTERNAME)"
 $WorkRoot    = Join-Path $env:ProgramData 'vJoy-usermode'
 $Backup      = Join-Path $WorkRoot 'stock-vjoy-backup'
+
+. (Join-Path $PSScriptRoot 'VjLib.ps1')
 
 $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
 if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
@@ -49,9 +53,10 @@ foreach ($line in (& pnputil.exe /enum-drivers)) {
     elseif ($line -match '^\s*Original Name\s*:\s*vjoyum\.inf' -and $current) { $packages += $current }
 }
 $certs = @(Get-ChildItem Cert:\LocalMachine\Root, Cert:\LocalMachine\TrustedPublisher | Where-Object { $_.Subject -eq $CertSubject })
+$haveApps = Test-Path (Join-Path $WorkRoot 'apps-manifest.json')
 $haveBackup = Test-Path (Join-Path $Backup 'vjoy.inf')
 
-Write-Host "Found: $($devices.Count) device(s), $($packages.Count) driver package(s), $($certs.Count) trusted certificate entr(ies)."
+Write-Host "Found: $($devices.Count) device(s), $($packages.Count) driver package(s), $($certs.Count) trusted certificate entr(ies), installed programs: $haveApps."
 if ($haveBackup) { Write-Host "A backup of the stock vJoy driver exists in $Backup." }
 Write-Host ''
 if (-not $Yes) {
@@ -67,6 +72,7 @@ foreach ($p in ($packages | Select-Object -Unique)) { & pnputil.exe /delete-driv
 foreach ($c in $certs) { Remove-Item $c.PSPath }
 if (Test-Path (Join-Path $WorkRoot 'package')) { Remove-Item -Recurse -Force (Join-Path $WorkRoot 'package') }
 Write-Host 'Removed the device, the driver package and the certificate.' -ForegroundColor Green
+Write-Host ('  ' + (Uninstall-VjApps -WorkRoot $WorkRoot))
 
 if ($RestoreStock -and $haveBackup) {
     Write-Host 'Restoring the stock vJoy driver...'
@@ -78,4 +84,11 @@ if ($RestoreStock -and $haveBackup) {
         Write-Host 'in Device Manager, to recreate its device.'
     }
 }
-if (-not $Yes) { Read-Host 'Press Enter to close' | Out-Null }
+
+# When started from the copy under ProgramData (Start Menu, Apps & features), remove that copy too,
+# after this window has closed. The backups stay.
+if ($PSScriptRoot -eq $WorkRoot) {
+    $names = 'Install.ps1', 'Install.cmd', 'Uninstall.ps1', 'Uninstall.cmd', 'VjLib.ps1', 'local-certificate.cer'
+    $del = ($names | ForEach-Object { 'del /f /q "' + (Join-Path $WorkRoot $_) + '"' }) -join ' & '
+    Start-Process -FilePath 'cmd.exe' -ArgumentList ('/c ping -n 4 127.0.0.1 >nul & ' + $del) -WindowStyle Hidden
+}if (-not $Yes) { Read-Host 'Press Enter to close' | Out-Null }

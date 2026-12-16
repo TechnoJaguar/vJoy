@@ -2,14 +2,17 @@
 vJoy user-mode driver (preview) - installer.
 
 Runs on a plain Windows 10 (1803 or later) / Windows 11 x64 PC with nothing but Windows itself:
-no WDK, no signtool, no test-signing mode, no boot setting.
+no WDK, no signtool, no test-signing mode, no boot setting, no stock vJoy installation.
 
 What it does, after showing the plan and getting a typed YES:
   1. creates a code-signing certificate ON THIS PC and signs the driver catalog with it
   2. makes this PC trust that certificate (LocalMachine Trusted Root + Trusted Publishers)
   3. deletes the certificate's private key, so nothing else can ever be signed with it
-  4. if a stock vJoy driver is installed: backs it up, then removes it (the two cannot coexist)
-  5. adds the driver to the driver store and creates the vJoy device
+  4. copies the vJoy programs (vJoyConf, vJoyFeeder, vJoyList, JoyMonitor, vJoyInterface.dll, ...)
+     to Program Files\vJoy\x64, adds Start Menu shortcuts and an "Apps & features" entry
+  5. if a stock vJoy driver is installed: saves your device configuration, backs the driver up,
+     removes it (the two cannot coexist) and puts the configuration back
+  6. adds the driver to the driver store and creates the vJoy device
 
 Undo everything with Uninstall.cmd.
 
@@ -21,14 +24,22 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 
+$Version     = '0.1.0-preview.2'
 $HardwareId  = 'root\VID_1234&PID_BEAD&REV_0222'
 $Provider    = 'vJoy user-mode prototype'
 $CertSubject = "CN=vJoy user-mode driver (local build on $env:COMPUTERNAME)"
 $Source      = Join-Path $PSScriptRoot 'driver'
+$AppsSource  = Join-Path $PSScriptRoot 'apps\x64'
 $WorkRoot    = Join-Path $env:ProgramData 'vJoy-usermode'
 $Work        = Join-Path $WorkRoot 'package'
 $Backup      = Join-Path $WorkRoot 'stock-vjoy-backup'
+$ConfigSave  = Join-Path $WorkRoot 'device-configuration-backup.reg'
 $LogFile     = Join-Path $WorkRoot 'install.log'
+$AppRoot     = Join-Path $env:ProgramFiles 'vJoy'
+$StartMenu   = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\vJoy'
+$UninstBase  = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall'
+
+. (Join-Path $PSScriptRoot 'VjLib.ps1')
 
 function Write-Step([string]$Text) { Write-Host "  $Text" }
 function Stop-WithMessage([string]$Text) {
@@ -60,8 +71,8 @@ if (-not [Environment]::Is64BitOperatingSystem -or $env:PROCESSOR_ARCHITECTURE -
 }
 $build = [Environment]::OSVersion.Version.Build
 if ($build -lt 17134) { Stop-WithMessage "Windows 10 version 1803 (build 17134) or later is needed. This PC is build $build." }
-foreach ($f in 'vjoyum.dll', 'vjoyum.inf', 'vjoyum.cat') {
-    if (-not (Test-Path (Join-Path $Source $f))) { Stop-WithMessage "Missing file: driver\$f. Extract the whole zip first." }
+foreach ($f in 'driver\vjoyum.dll', 'driver\vjoyum.inf', 'driver\vjoyum.cat', 'apps\x64\vJoyInterface.dll', 'apps\x64\vJoyConf.exe', 'VjLib.ps1', 'Uninstall.ps1', 'Uninstall.cmd') {
+    if (-not (Test-Path (Join-Path $PSScriptRoot $f))) { Stop-WithMessage "Missing file: $f. Extract the whole zip first." }
 }
 foreach ($f in 'drivers\vhf.sys', 'drivers\WUDFRd.sys', 'vhfum.dll') {
     if (-not (Test-Path (Join-Path $env:SystemRoot "System32\$f"))) { Stop-WithMessage "This Windows installation lacks $f, which the driver needs." }
@@ -77,21 +88,28 @@ foreach ($d in $present) {
     $item = New-Object PSObject -Property @{ InstanceId = $d.InstanceId; Inf = $inf; Provider = $prov; Name = $d.FriendlyName }
     if ($prov -eq $Provider) { $ours += $item } else { $stock += $item }
 }
+$existingApps = @(Get-ChildItem (Join-Path $AppRoot 'x64') -File -ErrorAction SilentlyContinue)
 
 Write-Host 'This will:'
 Write-Step "1. Create a code-signing certificate on this PC: $CertSubject"
 Write-Step '2. Sign the driver catalog with it, then trust it in this PC''s'
 Write-Step '   Trusted Root and Trusted Publishers stores (this PC only)'
 Write-Step '3. Delete the certificate''s private key'
-if ($ours.Count)  { Write-Step '4. Replace the vJoy user-mode driver that is already installed' }
+Write-Step "4. Copy the vJoy programs (vJoyConf, vJoyFeeder, vJoyList, JoyMonitor, vJoyInterface.dll, ...) to"
+Write-Step "   $AppRoot\x64, with Start Menu shortcuts."
+if ($existingApps.Count) {
+    Write-Step "   $($existingApps.Count) files are already there; identical ones are left alone, different ones are saved and replaced."
+}
+if ($ours.Count)  { Write-Step '5. Replace the vJoy user-mode driver that is already installed' }
 elseif ($stock.Count) {
-    Write-Step "4. BACK UP and REMOVE the stock vJoy driver now installed ($($stock[0].Name), $($stock[0].Inf))"
-    Write-Step "   Backup folder: $Backup"
-} else { Write-Step '4. (no existing vJoy driver found)' }
-Write-Step '5. Add the driver to the driver store and create the vJoy device'
+    Write-Step "5. SAVE your device configuration, BACK UP and REMOVE the stock vJoy driver now installed"
+    Write-Step "   ($($stock[0].Name), $($stock[0].Inf)), then put the configuration back."
+    Write-Step "   Backups go to $WorkRoot"
+} else { Write-Step '5. (no existing vJoy driver found)' }
+Write-Step '6. Add the driver to the driver store and create the vJoy device'
 Write-Host ''
 Write-Host 'Notes:'
-Write-Step '- Close every program that uses vJoy first (feeders, SimHub, Joystick Gremlin, games).'
+Write-Step '- Close every program that uses vJoy first (vJoyConf, vJoyFeeder, feeders, SimHub, Joystick Gremlin, games).'
 Write-Step '- Force feedback is not supported by this driver.'
 Write-Step '- Your vJoyConf device configuration is kept and reused.'
 Write-Step '- Trusting a certificate is a security decision. See README.txt, "What you are trusting".'
@@ -103,12 +121,14 @@ if (-not $Yes) {
 
 New-Item -ItemType Directory -Force $WorkRoot | Out-Null
 Start-Transcript -Path $LogFile -Append | Out-Null
-$trustedThumbprint = $null
+$ok = $false
 try {
     # ---- working copy: the extracted zip stays untouched ----
     if (Test-Path $Work) { Remove-Item -Recurse -Force $Work }
     New-Item -ItemType Directory -Force $Work | Out-Null
     Copy-Item (Join-Path $Source '*') $Work
+    # The uninstaller lives on the PC too, so that the zip is not needed to remove it
+    Copy-Item (Join-Path $PSScriptRoot 'Uninstall.ps1'), (Join-Path $PSScriptRoot 'Uninstall.cmd'), (Join-Path $PSScriptRoot 'VjLib.ps1') $WorkRoot -Force
 
     # ---- 1-3. certificate, signature, trust, delete key ----
     Write-Host 'Signing...'
@@ -123,16 +143,21 @@ try {
         Export-Certificate -Cert $cert -FilePath $cer | Out-Null
         Import-Certificate -FilePath $cer -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
         Import-Certificate -FilePath $cer -CertStoreLocation Cert:\LocalMachine\TrustedPublisher | Out-Null
-        $trustedThumbprint = $cert.Thumbprint
         $sig = Set-AuthenticodeSignature -FilePath (Join-Path $Work 'vjoyum.cat') -Certificate $cert -HashAlgorithm SHA256
         if ($sig.Status -ne 'Valid') { throw "Signing the catalog failed: $($sig.StatusMessage)" }
     }
     finally {
         Remove-Item "Cert:\LocalMachine\My\$($cert.Thumbprint)" -DeleteKey -ErrorAction SilentlyContinue
     }
-    Write-Step "Signed. Certificate thumbprint: $trustedThumbprint"
+    Write-Step "Signed. Certificate thumbprint: $($cert.Thumbprint)"
 
-    # ---- 4. existing drivers ----
+    # ---- 4. programs (first among the changes that can fail on files in use) ----
+    Write-Host 'Copying the vJoy programs...'
+    if (Test-Path (Join-Path $WorkRoot 'apps-manifest.json')) { [void](Uninstall-VjApps -WorkRoot $WorkRoot) }   # earlier run of this installer
+    [void](Install-VjApps -SourceDir $AppsSource -AppRoot $AppRoot -StartMenuDir $StartMenu -WorkRoot $WorkRoot -UninstallBase $UninstBase -Version $Version)
+
+    # ---- 5. existing drivers ----
+    [void](Save-VjConfig -To $ConfigSave)       # Windows may delete the stock driver's registry key with the package
     foreach ($d in $stock) {
         Write-Host "Backing up and removing the stock vJoy driver ($($d.Inf))..."
         if ($d.Inf -like 'oem*.inf') {
@@ -140,7 +165,7 @@ try {
             & pnputil.exe /export-driver $d.Inf $Backup | Out-Null
             if ($LASTEXITCODE -ne 0) { throw "Could not back up $($d.Inf); the stock driver was left in place." }
         }
-        & reg.exe export 'HKLM\SYSTEM\CurrentControlSet\services\vjoy' (Join-Path $WorkRoot 'services-vjoy-backup.reg') /y 2>$null | Out-Null
+        $null = cmd.exe /c "reg.exe export HKLM\SYSTEM\CurrentControlSet\services\vjoy `"$(Join-Path $WorkRoot 'services-vjoy-backup.reg')`" /y >nul 2>&1"
         & pnputil.exe /remove-device $d.InstanceId | Out-Null
         if ($LASTEXITCODE -ne 0) { throw "Could not remove the stock vJoy device. Close every program that uses vJoy and run the installer again." }
         if ($d.Inf -like 'oem*.inf') { & pnputil.exe /delete-driver $d.Inf /uninstall | Out-Null }
@@ -151,13 +176,14 @@ try {
         if ($d.Inf -like 'oem*.inf') { & pnputil.exe /delete-driver $d.Inf /uninstall | Out-Null }
     }
 
-    # The key vJoyConf stores device configurations under; kept if it already exists
+    # The key vJoyConf stores device configurations under; the saved configuration goes back if it vanished
+    if (Restore-VjConfig -From $ConfigSave) { Write-Step 'Your vJoy device configuration was restored.' }
     if (-not (Test-Path 'HKLM:\SYSTEM\CurrentControlSet\services\vjoy\Parameters')) {
         New-Item -Path 'HKLM:\SYSTEM\CurrentControlSet\services\vjoy\Parameters' -Force | Out-Null
     }
 
-    # ---- 5. driver store and device ----
-    Write-Host 'Installing...'
+    # ---- 6. driver store and device ----
+    Write-Host 'Installing the driver...'
     $inf = Join-Path $Work 'vjoyum.inf'
     $pnpOut = & pnputil.exe /add-driver $inf
     if ($LASTEXITCODE -ne 0) { throw "Windows refused the driver package (pnputil exit $LASTEXITCODE): $($pnpOut -join ' ')" }
@@ -212,11 +238,9 @@ public static class VjRootDevice {
     $joysticks = @(Get-PnpDevice -PresentOnly | Where-Object { $_.InstanceId -like 'HID\HID_DEVICE_SYSTEM_VHF&COL*' })
     Write-Host ''
     if ($device.Count -and $device[0].Status -eq 'OK') {
+        $ok = $true
         Write-Host "Installed. vJoy device status: OK. Game controllers created: $($joysticks.Count)." -ForegroundColor Green
-        if (-not (Test-Path (Join-Path $env:ProgramFiles 'vJoy\x64\vJoyInterface.dll'))) {
-            Write-Step 'vJoyConf and vJoyInterface.dll were not found in Program Files\vJoy. Feeders bring their own'
-            Write-Step 'copy of the DLL; to change the number of devices, axes or buttons you need vJoyConf (see README.txt).'
-        }
+        Write-Step "Programs: $AppRoot\x64 (Start Menu: vJoy). Use 'Configure vJoy' to change devices, axes and buttons."
         if ($needsReboot) { Write-Step 'Windows asks for a restart to finish.' }
         Write-Step 'Restart the programs that use vJoy.'
     } else {
@@ -236,3 +260,4 @@ finally {
     Stop-Transcript | Out-Null
 }
 if (-not $Yes) { Read-Host 'Press Enter to close' | Out-Null }
+if (-not $ok) { exit 1 }

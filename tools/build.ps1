@@ -41,6 +41,10 @@ if (Test-Path (Join-Path $VJoySource 'inc\public.h')) {
     Write-Host "== test_abi skipped: no vJoy source at $VJoySource"
 }
 
+Invoke-Step 'run the installer-library tests (temporary folders and registry key only)' {
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'tests\test_lib.ps1')
+}
+
 # ---- 2. driver ----
 # WDK 10.0.26100 ships build tasks for Visual Studio 2022 only, hence VisualStudioVersion=17.0.
 # Spectre-mitigated libraries are not installed on the development PC. Package verification and

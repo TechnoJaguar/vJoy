@@ -4,8 +4,9 @@ vJoy as a **user-mode driver**: a replacement for the vJoy kernel driver (`vjoy.
 code of its own and needs no bought code-signing certificate. Each user signs the driver package on
 their own PC with a certificate generated there.
 
-**Status: preview.** It has been installed and exercised on one PC (Windows 11 24H2, Secure Boot off).
-It has not been tested with Secure Boot on, on Windows 10, on a second PC, or with every feeder and game.
+**Status: preview.** Preview 1 was installed and exercised on one PC (Windows 11 24H2, Secure Boot off) and reported
+working by the SimHub maintainer. Preview 2 (complete package, see below) has been tested on the development PC only.
+Not tested: Secure Boot on, Windows 10, SimHub and Joystick Gremlin with this build.
 
 **Built with Claude.** This project was designed, written and tested with Claude (Anthropic's AI model) through Claude Code, working with a human maintainer who ran the tests on their own PC and decided what to publish. Read the source before you trust it. It installs a driver and adds a certificate to your PC's trust stores.
 
@@ -46,11 +47,11 @@ comparison, the evidence and the test results.
 | | |
 |---|---|
 | Devices, axes, buttons, POVs | Up to 16 devices, 16 axes, 128 buttons, 4 POV hats, as configured by vJoyConf 2.2.x |
-| Stock `vJoyInterface.dll` 2.2.2 | Works unchanged: enable check, status, acquire, relinquish, axis and button queries, `SetAxis`, `SetBtn`, `UpdateVJD`, reset |
+| Official `vJoyInterface.dll` 2.2.2 | Works unchanged: enable check, status, acquire, relinquish, axis and button queries, `SetAxis`, `SetBtn`, `UpdateVJD`, reset |
 | Force feedback | **Not supported.** The driver reports "no FFB". Turn FFB off in vJoyConf |
 | `GetNumberExistingVJD()` | Returns 0 through the stock DLL (the DLL mishandles requests that complete asynchronously) |
 | Windows versions | 64-bit Windows 10 1803 or later, Windows 11. No Windows 7/8 |
-| vJoyConf, vJoyFeeder, vJoyInterface.dll | Not included. An existing stock installation's programs keep working |
+| vJoyConf, vJoyConfig, vJoyFeeder, vJoyList, JoyMonitor, vJoyInterface.dll | **Included in the release zip** (64-bit), copied unmodified from the official vJoy 2.2.2.0 release, so vJoy does not have to be installed first. Not included: 32-bit programs |
 
 Not tested: Secure Boot on, Windows 10, SimHub, Joystick Gremlin, vJoyConf's Apply button, sleep and
 resume, feeders running without administrator rights.
@@ -63,11 +64,13 @@ run `Install.cmd`. It prints what it will do and waits for a typed `YES`. Then i
 1. creates a code-signing certificate on your PC and signs the driver catalog with it,
 2. trusts that certificate on your PC (Trusted Root and Trusted Publishers),
 3. deletes the certificate's private key,
-4. backs up and removes a stock vJoy driver if one is installed (the two cannot coexist),
-5. adds the driver to the driver store and creates the vJoy device.
+4. copies the vJoy programs to `Program Files\vJoy\x64` with Start Menu shortcuts and an "Apps & features" entry,
+5. saves your vJoy device configuration, backs up and removes a stock vJoy driver if one is installed (the two
+   cannot coexist), and restores the configuration,
+6. adds the driver to the driver store and creates the vJoy device.
 
 No test-signing mode, no boot or Secure Boot change. `Uninstall.cmd` removes the device, the driver
-package and the certificate. Read [release/README.txt](release/README.txt) first, in particular
+package, the certificate and the programs it copied (files that were already there are left, files it replaced are put back). Read [release/README.txt](release/README.txt) first, in particular
 "What you are trusting": the driver files are signed by nobody until your own PC signs them, so only
 install a zip you got from a source you trust, or build it yourself.
 
@@ -77,7 +80,7 @@ Needs Visual Studio with the C++ tools and the Windows Driver Kit (developed wit
 
 ```powershell
 powershell -File tools\build.ps1          # host tests, driver DLL, package, INF verifier
-powershell -File tools\build-release.ps1  # the end-user zip in dist\
+powershell -File tools\build-release.ps1  # the end-user zip in dist\ (needs an installed official vJoy 2.2.2.0 for its programs; -AppsDir)
 ```
 
 `build.ps1` installs nothing. Its ABI cross-check compiles against `inc\public.h` of a vJoy 2.2.2 source

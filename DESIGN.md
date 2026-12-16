@@ -238,3 +238,34 @@ root device through SetupAPI, so it needs no WDK. Tested on the development PC b
 Windows PowerShell 5.1, then feeding through the stock DLL. Not tested: its stock-vJoy backup-and-replace branch, the typed-YES and elevation
 prompts (run with -Yes, already elevated), a second PC, Secure Boot on.
 
+
+## Complete package (preview 2)
+
+Preview 1 shipped only the driver and expected an official vJoy to be installed for vJoyConf and `vJoyInterface.dll`.
+Preview 2 adds the official 64-bit vJoy programs, copied unmodified from the vJoy 2.2.2.0 release (MIT licence; the
+signatures of the signed files are checked when the zip is assembled; `THIRD-PARTY.txt` in the zip lists every file with
+its SHA-256).
+
+- **Do the stock tools work with this driver?** Tested on the development PC with the official files: `vJoyConfig -t`
+  reports the devices; creating device 4 (`vJoyConfig 4 -f -a x y z -b 8`) made the driver restart and expose a fourth
+  controller, and `-d 4` removed it again. vJoyConf starts and finds the driver. This is the same path as vJoyConf's Apply
+  button: the tools write `HKLM\SYSTEM\CurrentControlSet\services\vjoy\Parameters\DeviceNN` and restart the device by
+  disabling and enabling it by hardware id, which the driver supports. Their "repair" step does not replace the driver, even
+  with the stock `vjoy.inf` still present in `Program Files\vJoy`.
+- **Careful: `vJoyConfig -r` is "reset to default configuration", not "report"** (`-t` reports). It deletes the device
+  descriptors.
+- **Configuration can vanish when the stock driver is removed.** On the development PC the whole `services\vjoy` key,
+  including the `Parameters\DeviceNN` configuration written by vJoyConf, was gone after the stock driver package had been
+  removed. The installer therefore saves the `DeviceNN` keys first and puts them back before the device is created
+  (`Save-VjConfig` / `Restore-VjConfig` in `release\VjLib.ps1`; it never overwrites an existing configuration).
+- **Where things go:** programs to `Program Files\vJoy\x64` (the stock location, so feeders that look there keep
+  working), Start Menu shortcuts, and an "Apps & features" entry under the stock installer's key
+  (`{8E31F76F-...}_is1`, with `DllX64Location`), created only if missing. A manifest in `ProgramData\vJoy-usermode` records
+  what was added, replaced (originals saved) or already identical, so the uninstaller undoes exactly that.
+- **Tests:** `tests\test_lib.ps1` runs the installer logic against temporary folders and a temporary registry key (clean PC,
+  existing stock install, file in use, configuration save and restore): 43 checks. On the development PC the zip's installer
+  was then run twice (over the stock programs: 17 identical, nothing replaced) with an uninstall in between.
+- **Not tested for real:** the clean-PC branch (no `Program Files\vJoy` at all) beyond the unit tests, a PC with Secure Boot
+  on, and the stock-driver replacement branch of this installer version (the development PC no longer has a stock driver).
+- **Winmm limit seen:** the legacy joystick API on the development PC listed only two of the three vJoy controllers (one slot
+  is taken by another device); the third works (direct HID read). DirectInput was not checked.
